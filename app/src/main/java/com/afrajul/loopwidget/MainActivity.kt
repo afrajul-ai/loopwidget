@@ -7,13 +7,16 @@ import android.graphics.Bitmap
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -64,9 +67,7 @@ import com.afrajul.loopwidget.data.WidgetScaleMode
 import com.afrajul.loopwidget.ui.editor.InteractiveCropPreview
 import com.afrajul.loopwidget.ui.theme.LoopWidgetTheme
 import com.afrajul.loopwidget.widget.LoopWidget
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
 
@@ -75,15 +76,20 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
 
-        // Default to CANCELED until a valid configuration widget ID is verified
         setResult(Activity.RESULT_CANCELED)
         handleIncomingIntent(intent)
 
         setContent {
             LoopWidgetTheme {
-                Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
+                Scaffold(
+                    modifier = Modifier.fillMaxSize(),
+                    containerColor = MaterialTheme.colorScheme.background
+                ) { innerPadding ->
                     PictureEditorScreen(
                         initialWidgetId = launchedWidgetIdState.intValue,
                         isConfigureFlow = isConfigureFlowState.value,
@@ -114,8 +120,6 @@ class MainActivity : ComponentActivity() {
         val isConfigureAction =
             incomingIntent?.action == AppWidgetManager.ACTION_APPWIDGET_CONFIGURE
 
-        // Read the target widget ID from EXTRA_APPWIDGET_ID (used by both Android's
-        // AppWidget configuration host and Glance's LoopWidget.KEY_APP_WIDGET_ID).
         val incomingId = incomingIntent?.getIntExtra(
             AppWidgetManager.EXTRA_APPWIDGET_ID,
             AppWidgetManager.INVALID_APPWIDGET_ID
@@ -125,8 +129,6 @@ class MainActivity : ComponentActivity() {
         isConfigureFlowState.value =
             isConfigureAction && incomingId != AppWidgetManager.INVALID_APPWIDGET_ID
 
-        // During widget configuration, register RESULT_OK for a valid ID so backing out
-        // keeps the newly placed widget with its default sample picture rather than discarding it.
         if (isConfigureAction && incomingId != AppWidgetManager.INVALID_APPWIDGET_ID) {
             val resultIntent = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, incomingId)
             setResult(Activity.RESULT_OK, resultIntent)
@@ -153,12 +155,9 @@ fun PictureEditorScreen(
     var isLoadingWidgetState by remember { mutableStateOf(false) }
     var isProcessing by remember { mutableStateOf(false) }
 
-    // Resolve the list of active widgets and determine which widget ID to edit
+    // Resolve active widgets on Dispatchers.IO without blocking the main thread
     LaunchedEffect(initialWidgetId) {
-        withContext(Dispatchers.IO) {
-            ImageStorageManager.migrateLegacyDataIfNeeded(context)
-        }
-
+        ImageStorageManager.migrateLegacyDataIfNeeded(context)
         val systemIds = ImageStorageManager.getActiveWidgetIds(context)
         val resolvedIds = if (
             initialWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID &&
@@ -178,11 +177,10 @@ fun PictureEditorScreen(
         }
     }
 
-    // Reload isolated source image and crop transform whenever selectedWidgetId changes
+    // Load widget source image and crop transform on Dispatchers.IO
     LaunchedEffect(selectedWidgetId) {
         val targetId = selectedWidgetId
 
-        // Clear previous widget's editor state immediately so stale data never bleeds across widgets
         sourceBitmap = null
         transform = CropTransform()
         hasUnsavedCropChanges = false
@@ -193,14 +191,9 @@ fun PictureEditorScreen(
         }
 
         isLoadingWidgetState = true
-        val loadedSource = withContext(Dispatchers.IO) {
-            ImageStorageManager.loadSourceBitmap(context, targetId)
-        }
-        val loadedTransform = withContext(Dispatchers.IO) {
-            ImageStorageManager.loadCropTransform(context, targetId)
-        }
+        val loadedSource = ImageStorageManager.loadSourceBitmap(context, targetId)
+        val loadedTransform = ImageStorageManager.loadCropTransform(context, targetId)
 
-        // Guard against race conditions if the user switched widgets while loading
         if (selectedWidgetId == targetId) {
             sourceBitmap = loadedSource
             transform = loadedTransform
@@ -209,7 +202,6 @@ fun PictureEditorScreen(
         }
     }
 
-    // System Android Photo Picker scoped to the widget ID captured at launch time
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
@@ -238,9 +230,7 @@ fun PictureEditorScreen(
 
             if (imported) {
                 if (selectedWidgetId == targetId) {
-                    sourceBitmap = withContext(Dispatchers.IO) {
-                        ImageStorageManager.loadSourceBitmap(context, targetId)
-                    }
+                    sourceBitmap = ImageStorageManager.loadSourceBitmap(context, targetId)
                     transform = defaultTransform
                     hasUnsavedCropChanges = false
                 }
@@ -272,21 +262,22 @@ fun PictureEditorScreen(
         Text(
             text = "LoopWidget",
             style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary
+            color = MaterialTheme.colorScheme.onBackground
         )
 
         if (activeWidgetIds.isEmpty() || selectedWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) {
             Card(
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                 ),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shape = RoundedCornerShape(24.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
                     text = "No LoopWidget placed on your home screen yet.\n\n1. Go to your Home Screen and pinch inward.\n2. Tap Widgets → LoopWidget.\n3. Add one or more widgets—each widget stores its own independent picture and framing.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(20.dp)
                 )
             }
@@ -301,11 +292,9 @@ fun PictureEditorScreen(
                 "Editing Widget #${currentIndex + 1} (ID $selectedWidgetId)"
             },
             style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.secondary
+            color = MaterialTheme.colorScheme.primary
         )
 
-        // Allow switching between placed widget instances when not locked to a single-widget configure launch
         if (!isConfigureFlow && activeWidgetIds.size > 1) {
             Row(
                 modifier = Modifier
@@ -334,7 +323,7 @@ fun PictureEditorScreen(
                     .height(220.dp),
                 contentAlignment = Alignment.Center
             ) {
-                CircularProgressIndicator()
+                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
             }
             return@Column
         }
@@ -344,7 +333,7 @@ fun PictureEditorScreen(
             Text(
                 text = "Pinch or drag the photo below to adjust framing",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onBackground,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
 
@@ -358,11 +347,10 @@ fun PictureEditorScreen(
                     }
                 )
                 if (isProcessing) {
-                    CircularProgressIndicator(color = Color.White)
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                 }
             }
 
-            // Fill vs Fit mode chips
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
@@ -383,7 +371,6 @@ fun PictureEditorScreen(
                 }
             }
 
-            // Aspect ratio presets
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
@@ -404,7 +391,6 @@ fun PictureEditorScreen(
                 }
             }
 
-            // Zoom slider + Reset position
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -412,7 +398,8 @@ fun PictureEditorScreen(
             ) {
                 Text(
                     text = "Zoom: ${"%.1f".format(transform.zoom)}x",
-                    style = MaterialTheme.typography.labelLarge
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onBackground
                 )
                 TextButton(
                     onClick = {
@@ -438,7 +425,6 @@ fun PictureEditorScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // Apply Framing button targeted strictly to selectedWidgetId
             Button(
                 onClick = {
                     val targetId = selectedWidgetId
@@ -473,17 +459,17 @@ fun PictureEditorScreen(
                     }
                 },
                 enabled = !isProcessing && hasUnsavedCropChanges,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp)
             ) {
                 Text(
                     text = if (hasUnsavedCropChanges) "Apply Framing to Widget" else "Widget Up to Date",
-                    style = MaterialTheme.typography.titleMedium
+                    style = MaterialTheme.typography.labelLarge
                 )
             }
 
-            // Replace Picture button
             OutlinedButton(
                 onClick = {
                     photoPickerLauncher.launch(
@@ -491,6 +477,7 @@ fun PictureEditorScreen(
                     )
                 },
                 enabled = !isProcessing,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
@@ -498,11 +485,11 @@ fun PictureEditorScreen(
                 Text("Replace Picture")
             }
 
-            // Finish Configuration button when opened from initial home-screen widget placement
             if (isConfigureFlow) {
                 Button(
                     onClick = { onFinishConfiguration(selectedWidgetId) },
                     enabled = !isProcessing,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
@@ -511,7 +498,6 @@ fun PictureEditorScreen(
                 }
             }
 
-            // Remove & Restore Default Picture for this widget only
             TextButton(
                 onClick = {
                     val targetId = selectedWidgetId
@@ -536,12 +522,16 @@ fun PictureEditorScreen(
                 },
                 enabled = !isProcessing
             ) {
-                Text("Remove & Restore Default Picture")
+                Text(
+                    text = "Remove & Restore Default Picture",
+                    color = MaterialTheme.colorScheme.error
+                )
             }
         } else {
             Text(
                 text = "Widget #${currentIndex + 1} (ID $selectedWidgetId) is using the default sample picture",
                 style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
 
@@ -549,9 +539,14 @@ fun PictureEditorScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1.35f)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(Color(0xFF142834))
-                    .padding(8.dp),
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        shape = RoundedCornerShape(24.dp)
+                    )
+                    .padding(10.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Image(
@@ -560,7 +555,7 @@ fun PictureEditorScreen(
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxSize()
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(16.dp))
                 )
             }
 
@@ -573,13 +568,14 @@ fun PictureEditorScreen(
                     )
                 },
                 enabled = !isProcessing,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)
             ) {
                 Text(
                     text = "Select Picture for Widget #${currentIndex + 1}",
-                    style = MaterialTheme.typography.titleMedium
+                    style = MaterialTheme.typography.labelLarge
                 )
             }
 
@@ -587,6 +583,7 @@ fun PictureEditorScreen(
                 OutlinedButton(
                     onClick = { onFinishConfiguration(selectedWidgetId) },
                     enabled = !isProcessing,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
