@@ -1,43 +1,94 @@
 package com.afrajul.loopwidget.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 
-private val LightColors = lightColorScheme(
-    primary = Color(0xFF1B6EF3),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFD8E2FF),
-    onPrimaryContainer = Color(0xFF001A41),
-    background = Color(0xFFF9F9FF),
-    onBackground = Color(0xFF191C20),
-    surface = Color(0xFFF9F9FF),
-    onSurface = Color(0xFF191C20)
+val LoopWidgetDarkColorScheme = darkColorScheme(
+    primary = LavenderPrimary,
+    onPrimary = LavenderOnPrimary,
+    primaryContainer = LavenderPrimaryContainer,
+    onPrimaryContainer = LavenderOnPrimaryContainer,
+    secondary = SlateSecondary,
+    onSecondary = SlateOnSecondary,
+    secondaryContainer = SlateSecondaryContainer,
+    onSecondaryContainer = SlateOnSecondaryContainer,
+    tertiary = MistTertiary,
+    onTertiary = MistOnTertiary,
+    tertiaryContainer = MistTertiaryContainer,
+    onTertiaryContainer = MistOnTertiaryContainer,
+    background = ObsidianBackground,
+    onBackground = IvoryOnSurface,
+    surface = ObsidianBackground,
+    onSurface = IvoryOnSurface,
+    surfaceVariant = GraphiteSurface,
+    onSurfaceVariant = CoolGrayOnSurfaceVariant,
+    surfaceContainerLowest = GraphiteSurfaceLowest,
+    surfaceContainerLow = GraphiteSurfaceLow,
+    surfaceContainer = GraphiteSurface,
+    surfaceContainerHigh = GraphiteSurfaceHigh,
+    surfaceContainerHighest = GraphiteSurfaceHighest,
+    outline = GraphiteOutline,
+    outlineVariant = GraphiteOutlineVariant,
+    error = CoralError,
+    onError = CoralOnError,
+    errorContainer = CoralErrorContainer,
+    onErrorContainer = CoralOnErrorContainer
 )
 
-private val DarkColors = darkColorScheme(
-    primary = Color(0xFFADC6FF),
-    onPrimary = Color(0xFF002E69),
-    primaryContainer = Color(0xFF004494),
-    onPrimaryContainer = Color(0xFFD8E2FF),
-    background = Color(0xFF111318),
-    onBackground = Color(0xFFE2E2E9),
-    surface = Color(0xFF111318),
-    onSurface = Color(0xFFE2E2E9)
+val LoopWidgetTypography = Typography(
+    headlineMedium = TextStyle(
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 24.sp,
+        lineHeight = 30.sp,
+        letterSpacing = (-0.3).sp
+    ),
+    titleMedium = TextStyle(
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 16.sp,
+        lineHeight = 22.sp
+    ),
+    titleSmall = TextStyle(
+        fontWeight = FontWeight.Medium,
+        fontSize = 14.sp,
+        lineHeight = 20.sp
+    ),
+    bodyMedium = TextStyle(
+        fontWeight = FontWeight.Normal,
+        fontSize = 14.sp,
+        lineHeight = 20.sp
+    ),
+    bodySmall = TextStyle(
+        fontWeight = FontWeight.Normal,
+        fontSize = 12.sp,
+        lineHeight = 16.sp
+    ),
+    labelLarge = TextStyle(
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        fontFeatureSettings = "tnum"
+    ),
+    labelMedium = TextStyle(
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        fontFeatureSettings = "tnum"
+    )
 )
 
 @Composable
 fun LoopWidgetTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    darkTheme: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = if (darkTheme) DarkColors else LightColors
-
     MaterialTheme(
-        colorScheme = colorScheme,
+        colorScheme = LoopWidgetDarkColorScheme,
+        typography = LoopWidgetTypography,
         content = content
     )
 }
