@@ -12,8 +12,8 @@ android {
         applicationId = "com.afrajul.loopwidget"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.0.0-alpha2"
+        versionCode = 3
+        versionName = "1.0.0-alpha3"
     }
 
     buildTypes {
@@ -44,6 +44,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
     implementation("androidx.activity:activity-compose:1.9.2")
+    implementation("androidx.exifinterface:exifinterface:1.3.7")
 
     // Jetpack Compose BOM & Material 3
     implementation(platform("androidx.compose:compose-bom:2024.09.03"))
