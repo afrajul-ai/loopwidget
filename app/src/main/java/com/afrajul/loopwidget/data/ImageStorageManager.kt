@@ -1,5 +1,7 @@
 package com.afrajul.loopwidget.data
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -9,6 +11,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.net.Uri
 import androidx.exifinterface.media.ExifInterface
+import com.afrajul.loopwidget.widget.LoopWidgetReceiver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -18,28 +21,116 @@ import kotlin.math.min
 
 object ImageStorageManager {
 
-    private const val SOURCE_IMAGE_FILENAME = "source_image.jpg"
-    private const val WIDGET_IMAGE_FILENAME = "widget_custom_image.jpg"
-    private const val TEMP_IMAGE_FILENAME = "widget_custom_image_tmp.jpg"
+    private const val WIDGETS_ROOT_DIR = "widgets"
+    private const val SOURCE_FILENAME = "source.jpg"
+    private const val RENDERED_FILENAME = "rendered.jpg"
+    private const val TEMP_FILENAME = "temp.jpg"
+
+    // Legacy Stage 4 single-widget files for automatic migration
+    private const val LEGACY_SOURCE_FILENAME = "source_image.jpg"
+    private const val LEGACY_WIDGET_FILENAME = "widget_custom_image.jpg"
+
     private const val PREFS_NAME = "loopwidget_crop_prefs"
     private const val MAX_SOURCE_DIMENSION_PX = 1600
     private const val MAX_WIDGET_DIMENSION_PX = 1080
 
-    private fun getSourceFile(context: Context): File =
-        File(context.filesDir, SOURCE_IMAGE_FILENAME)
-
-    private fun getWidgetFile(context: Context): File =
-        File(context.filesDir, WIDGET_IMAGE_FILENAME)
-
-    fun hasCustomImage(context: Context): Boolean {
-        val widgetFile = getWidgetFile(context)
-        return widgetFile.exists() && widgetFile.length() > 0L
+    private fun getWidgetDir(context: Context, appWidgetId: Int): File {
+        val dir = File(File(context.filesDir, WIDGETS_ROOT_DIR), "widget_$appWidgetId")
+        if (!dir.exists()) {
+            dir.mkdirs()
+        }
+        return dir
     }
 
-    fun loadCropTransform(context: Context): CropTransform {
+    private fun getSourceFile(context: Context, appWidgetId: Int): File =
+        File(getWidgetDir(context, appWidgetId), SOURCE_FILENAME)
+
+    private fun getRenderedFile(context: Context, appWidgetId: Int): File =
+        File(getWidgetDir(context, appWidgetId), RENDERED_FILENAME)
+
+    private fun prefKey(appWidgetId: Int, field: String): String =
+        "widget_${appWidgetId}_$field"
+
+    /**
+     * Returns all currently placed LoopWidget IDs sorted stably so Widget #1, #2, etc. stay consistent.
+     */
+    fun getActiveWidgetIds(context: Context): List<Int> {
+        return try {
+            val manager = AppWidgetManager.getInstance(context)
+            val component = ComponentName(context, LoopWidgetReceiver::class.java)
+            manager.getAppWidgetIds(component)
+                .filter { it != AppWidgetManager.INVALID_APPWIDGET_ID }
+                .sorted()
+        } catch (e: Exception) {
+            e.printStackTrace()
+            emptyList()
+        }
+    }
+
+    /**
+     * One-time migration from Stage 4 single-widget files to the first active widget ID.
+     */
+    fun migrateLegacyDataIfNeeded(context: Context) {
+        try {
+            val legacySource = File(context.filesDir, LEGACY_SOURCE_FILENAME)
+            val legacyRendered = File(context.filesDir, LEGACY_WIDGET_FILENAME)
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val hasLegacyPrefs = prefs.contains("scale_mode")
+
+            if (!legacySource.exists() && !legacyRendered.exists() && !hasLegacyPrefs) {
+                return
+            }
+
+            val activeIds = getActiveWidgetIds(context)
+            val targetId = activeIds.firstOrNull() ?: return
+
+            val targetSource = getSourceFile(context, targetId)
+            val targetRendered = getRenderedFile(context, targetId)
+
+            if (legacySource.exists() && legacySource.length() > 0L && !targetSource.exists()) {
+                legacySource.copyTo(targetSource, overwrite = true)
+            }
+            if (legacyRendered.exists() && legacyRendered.length() > 0L && !targetRendered.exists()) {
+                legacyRendered.copyTo(targetRendered, overwrite = true)
+            }
+
+            if (hasLegacyPrefs) {
+                val editor = prefs.edit()
+                prefs.getString("scale_mode", null)?.let {
+                    editor.putString(prefKey(targetId, "scale_mode"), it)
+                }
+                prefs.getString("aspect_preset", null)?.let {
+                    editor.putString(prefKey(targetId, "aspect_preset"), it)
+                }
+                if (prefs.contains("zoom")) {
+                    editor.putFloat(prefKey(targetId, "zoom"), prefs.getFloat("zoom", 1f))
+                }
+                if (prefs.contains("offset_x")) {
+                    editor.putFloat(prefKey(targetId, "offset_x"), prefs.getFloat("offset_x", 0f))
+                }
+                if (prefs.contains("offset_y")) {
+                    editor.putFloat(prefKey(targetId, "offset_y"), prefs.getFloat("offset_y", 0f))
+                }
+                editor.remove("scale_mode")
+                    .remove("aspect_preset")
+                    .remove("zoom")
+                    .remove("offset_x")
+                    .remove("offset_y")
+                    .apply()
+            }
+
+            legacySource.delete()
+            legacyRendered.delete()
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    fun loadCropTransform(context: Context, appWidgetId: Int): CropTransform {
+        migrateLegacyDataIfNeeded(context)
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val modeName = prefs.getString("scale_mode", WidgetScaleMode.FILL.name)
-        val presetName = prefs.getString("aspect_preset", FrameAspectPreset.SQUARE.name)
+        val modeName = prefs.getString(prefKey(appWidgetId, "scale_mode"), WidgetScaleMode.FILL.name)
+        val presetName = prefs.getString(prefKey(appWidgetId, "aspect_preset"), FrameAspectPreset.SQUARE.name)
 
         val scaleMode = runCatching {
             WidgetScaleMode.valueOf(modeName ?: WidgetScaleMode.FILL.name)
@@ -52,32 +143,34 @@ object ImageStorageManager {
         return CropTransform(
             scaleMode = scaleMode,
             aspectPreset = aspectPreset,
-            zoom = prefs.getFloat("zoom", 1f).coerceIn(1f, 4f),
-            offsetXFraction = prefs.getFloat("offset_x", 0f).coerceIn(-1f, 1f),
-            offsetYFraction = prefs.getFloat("offset_y", 0f).coerceIn(-1f, 1f)
+            zoom = prefs.getFloat(prefKey(appWidgetId, "zoom"), 1f).coerceIn(1f, 4f),
+            offsetXFraction = prefs.getFloat(prefKey(appWidgetId, "offset_x"), 0f).coerceIn(-1f, 1f),
+            offsetYFraction = prefs.getFloat(prefKey(appWidgetId, "offset_y"), 0f).coerceIn(-1f, 1f)
         )
     }
 
-    private fun saveCropTransform(context: Context, transform: CropTransform) {
+    private fun saveCropTransform(context: Context, appWidgetId: Int, transform: CropTransform) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
-            .putString("scale_mode", transform.scaleMode.name)
-            .putString("aspect_preset", transform.aspectPreset.name)
-            .putFloat("zoom", transform.zoom)
-            .putFloat("offset_x", transform.offsetXFraction)
-            .putFloat("offset_y", transform.offsetYFraction)
+            .putString(prefKey(appWidgetId, "scale_mode"), transform.scaleMode.name)
+            .putString(prefKey(appWidgetId, "aspect_preset"), transform.aspectPreset.name)
+            .putFloat(prefKey(appWidgetId, "zoom"), transform.zoom)
+            .putFloat(prefKey(appWidgetId, "offset_x"), transform.offsetXFraction)
+            .putFloat(prefKey(appWidgetId, "offset_y"), transform.offsetYFraction)
             .apply()
     }
 
     /**
-     * Imports a photo from the system Photo Picker into source_image.jpg,
-     * resets crop transform to default Fill, and renders the widget bitmap.
+     * Imports a photo from the system Photo Picker into this specific widget's source.jpg,
+     * and renders its initial cropped/fitted bitmap.
      */
     suspend fun importAndRenderImage(
         context: Context,
+        appWidgetId: Int,
         uri: Uri,
         initialTransform: CropTransform = CropTransform()
     ): Boolean = withContext(Dispatchers.IO) {
+        if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return@withContext false
         try {
             val boundsOptions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             context.contentResolver.openInputStream(uri)?.use { stream ->
@@ -115,7 +208,7 @@ object ImageStorageManager {
             val boundedSource = scaleBitmapDown(oriented, MAX_SOURCE_DIMENSION_PX)
             if (boundedSource !== oriented) oriented.recycle()
 
-            val sourceFile = getSourceFile(context)
+            val sourceFile = getSourceFile(context, appWidgetId)
             FileOutputStream(sourceFile).use { out ->
                 if (!boundedSource.compress(Bitmap.CompressFormat.JPEG, 92, out)) {
                     boundedSource.recycle()
@@ -124,7 +217,7 @@ object ImageStorageManager {
                 out.flush()
             }
 
-            val rendered = renderCroppedWidgetBitmap(context, boundedSource, initialTransform)
+            val rendered = renderCroppedWidgetBitmap(context, appWidgetId, boundedSource, initialTransform)
             boundedSource.recycle()
             rendered
         } catch (e: Exception) {
@@ -134,20 +227,23 @@ object ImageStorageManager {
     }
 
     /**
-     * Re-renders the widget bitmap from the stored source image using updated crop/zoom/pan settings.
+     * Re-renders this specific widget's output bitmap from its stored source.jpg.
      */
     suspend fun applyCropTransform(
         context: Context,
+        appWidgetId: Int,
         transform: CropTransform
     ): Boolean = withContext(Dispatchers.IO) {
-        val source = loadSourceBitmap(context) ?: return@withContext false
-        val success = renderCroppedWidgetBitmap(context, source, transform)
+        if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return@withContext false
+        val source = loadSourceBitmap(context, appWidgetId) ?: return@withContext false
+        val success = renderCroppedWidgetBitmap(context, appWidgetId, source, transform)
         source.recycle()
         success
     }
 
     private fun renderCroppedWidgetBitmap(
         context: Context,
+        appWidgetId: Int,
         source: Bitmap,
         transform: CropTransform
     ): Boolean {
@@ -196,8 +292,9 @@ object ImageStorageManager {
             val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
             canvas.drawBitmap(source, matrix, paint)
 
-            val tempFile = File(context.filesDir, TEMP_IMAGE_FILENAME)
-            val targetFile = getWidgetFile(context)
+            val widgetDir = getWidgetDir(context, appWidgetId)
+            val tempFile = File(widgetDir, TEMP_FILENAME)
+            val targetFile = getRenderedFile(context, appWidgetId)
 
             FileOutputStream(tempFile).use { out ->
                 val ok = output.compress(Bitmap.CompressFormat.JPEG, 90, out)
@@ -213,7 +310,7 @@ object ImageStorageManager {
             if (targetFile.exists()) targetFile.delete()
             val renamed = tempFile.renameTo(targetFile)
             if (renamed) {
-                saveCropTransform(context, transform)
+                saveCropTransform(context, appWidgetId, transform)
             }
             renamed
         } catch (e: Exception) {
@@ -222,27 +319,11 @@ object ImageStorageManager {
         }
     }
 
-    fun loadSourceBitmap(context: Context): Bitmap? {
+    fun loadSourceBitmap(context: Context, appWidgetId: Int): Bitmap? {
+        if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return null
+        migrateLegacyDataIfNeeded(context)
         return try {
-            val file = getSourceFile(context)
-            if (!file.exists() || file.length() == 0L) {
-                // Backward compatibility if migrating from Stage 3
-                val legacyWidget = getWidgetFile(context)
-                if (legacyWidget.exists() && legacyWidget.length() > 0L) {
-                    return BitmapFactory.decodeFile(legacyWidget.absolutePath)
-                }
-                return null
-            }
-            BitmapFactory.decodeFile(file.absolutePath)
-        } catch (e: Exception) {
-            e.printStackTrace()
-            null
-        }
-    }
-
-    fun loadWidgetBitmap(context: Context): Bitmap? {
-        return try {
-            val file = getWidgetFile(context)
+            val file = getSourceFile(context, appWidgetId)
             if (!file.exists() || file.length() == 0L) return null
             BitmapFactory.decodeFile(file.absolutePath)
         } catch (e: Exception) {
@@ -251,18 +332,63 @@ object ImageStorageManager {
         }
     }
 
-    suspend fun clearCustomImage(context: Context): Boolean = withContext(Dispatchers.IO) {
+    fun loadWidgetBitmap(context: Context, appWidgetId: Int): Bitmap? {
+        if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return null
+        migrateLegacyDataIfNeeded(context)
+        return try {
+            val file = getRenderedFile(context, appWidgetId)
+            if (!file.exists() || file.length() == 0L) return null
+            BitmapFactory.decodeFile(file.absolutePath)
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
+        }
+    }
+
+    /**
+     * Resets one widget back to the default sample picture without deleting its folder registration,
+     * leaving all other widgets untouched.
+     */
+    suspend fun clearWidgetImage(context: Context, appWidgetId: Int): Boolean = withContext(Dispatchers.IO) {
+        if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return@withContext false
         try {
-            getSourceFile(context).delete()
-            getWidgetFile(context).delete()
+            getSourceFile(context, appWidgetId).delete()
+            getRenderedFile(context, appWidgetId).delete()
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
-                .clear()
+                .remove(prefKey(appWidgetId, "scale_mode"))
+                .remove(prefKey(appWidgetId, "aspect_preset"))
+                .remove(prefKey(appWidgetId, "zoom"))
+                .remove(prefKey(appWidgetId, "offset_x"))
+                .remove(prefKey(appWidgetId, "offset_y"))
                 .apply()
             true
         } catch (e: Exception) {
             e.printStackTrace()
             false
+        }
+    }
+
+    /**
+     * Completely removes all stored files and settings when a widget is removed from the home screen.
+     */
+    fun deleteWidgetData(context: Context, appWidgetId: Int) {
+        if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return
+        try {
+            val dir = File(File(context.filesDir, WIDGETS_ROOT_DIR), "widget_$appWidgetId")
+            if (dir.exists()) {
+                dir.deleteRecursively()
+            }
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .remove(prefKey(appWidgetId, "scale_mode"))
+                .remove(prefKey(appWidgetId, "aspect_preset"))
+                .remove(prefKey(appWidgetId, "zoom"))
+                .remove(prefKey(appWidgetId, "offset_x"))
+                .remove(prefKey(appWidgetId, "offset_y"))
+                .apply()
+        } catch (e: Exception) {
+            e.printStackTrace()
         }
     }
 
