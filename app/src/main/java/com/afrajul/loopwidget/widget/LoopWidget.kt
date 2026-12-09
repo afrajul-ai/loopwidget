@@ -47,34 +47,42 @@ class LoopWidget : GlanceAppWidget() {
 
 @Composable
 private fun LoopWidgetContent(customBitmap: Bitmap?) {
-    val imageProvider = if (customBitmap != null) {
-        ImageProvider(customBitmap)
-    } else {
-        ImageProvider(R.drawable.sample_widget_image)
-    }
-
-    val description = if (customBitmap != null) {
-        "LoopWidget custom picture"
-    } else {
-        "LoopWidget sample picture"
-    }
-
-    Box(
-        modifier = GlanceModifier
-            .fillMaxSize()
-            .cornerRadius(20.dp)
-            .background(Color(0xFF142834))
-            .clickable(actionStartActivity<MainActivity>())
-            .padding(6.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Image(
-            provider = imageProvider,
-            contentDescription = description,
-            contentScale = ContentScale.Fit,
+    if (customBitmap != null) {
+        Box(
             modifier = GlanceModifier
                 .fillMaxSize()
-                .cornerRadius(14.dp)
-        )
+                .cornerRadius(20.dp)
+                .background(Color(0xFF142834))
+                .clickable(actionStartActivity<MainActivity>()),
+            contentAlignment = Alignment.Center
+        ) {
+            Image(
+                provider = ImageProvider(customBitmap),
+                contentDescription = "LoopWidget custom picture",
+                contentScale = ContentScale.Crop,
+                modifier = GlanceModifier
+                    .fillMaxSize()
+                    .cornerRadius(20.dp)
+            )
+        }
+    } else {
+        Box(
+            modifier = GlanceModifier
+                .fillMaxSize()
+                .cornerRadius(20.dp)
+                .background(Color(0xFF142834))
+                .clickable(actionStartActivity<MainActivity>())
+                .padding(6.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Image(
+                provider = ImageProvider(R.drawable.sample_widget_image),
+                contentDescription = "LoopWidget sample picture",
+                contentScale = ContentScale.Fit,
+                modifier = GlanceModifier
+                    .fillMaxSize()
+                    .cornerRadius(14.dp)
+            )
+        }
     }
 }
