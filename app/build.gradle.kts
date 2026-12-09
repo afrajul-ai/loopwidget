@@ -12,8 +12,8 @@ android {
         applicationId = "com.afrajul.loopwidget"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0-alpha1"
+        versionCode = 2
+        versionName = "1.0.0-alpha2"
     }
 
     buildTypes {
@@ -51,4 +51,7 @@ dependencies {
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
+
+    // Jetpack Glance for Home Screen App Widgets
+    implementation("androidx.glance:glance-appwidget:1.1.1")
 }
