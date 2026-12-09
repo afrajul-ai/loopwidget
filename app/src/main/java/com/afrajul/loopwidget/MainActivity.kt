@@ -1,8 +1,5 @@
 package com.afrajul.loopwidget
 
-import android.app.Activity
-import android.appwidget.AppWidgetManager
-import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Bundle
 import android.widget.Toast
@@ -14,7 +11,6 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,8 +25,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -42,7 +36,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -69,111 +62,42 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
-
-    private var launchedWidgetIdState = mutableIntStateOf(AppWidgetManager.INVALID_APPWIDGET_ID)
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        handleIncomingIntent(intent)
-
         setContent {
             LoopWidgetTheme {
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    PictureEditorScreen(
-                        initialWidgetId = launchedWidgetIdState.intValue,
-                        modifier = Modifier.padding(innerPadding)
-                    )
+                    PictureEditorScreen(modifier = Modifier.padding(innerPadding))
                 }
             }
-        }
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        handleIncomingIntent(intent)
-    }
-
-    private fun handleIncomingIntent(incomingIntent: Intent?) {
-        val incomingId = incomingIntent?.getIntExtra(
-            AppWidgetManager.EXTRA_APPWIDGET_ID,
-            AppWidgetManager.INVALID_APPWIDGET_ID
-        ) ?: AppWidgetManager.INVALID_APPWIDGET_ID
-
-        launchedWidgetIdState.intValue = incomingId
-
-        // If launched as a home-screen widget configuration screen, mark RESULT_OK immediately
-        // so pressing Back keeps the newly placed widget with its default picture.
-        if (incomingId != AppWidgetManager.INVALID_APPWIDGET_ID) {
-            val resultValue = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, incomingId)
-            setResult(Activity.RESULT_OK, resultValue)
         }
     }
 }
 
 @Composable
-fun PictureEditorScreen(
-    initialWidgetId: Int,
-    modifier: Modifier = Modifier
-) {
+fun PictureEditorScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-
-    var activeWidgetIds by remember { mutableStateOf<List<Int>>(emptyList()) }
-    var selectedWidgetId by remember { mutableIntStateOf(initialWidgetId) }
 
     var sourceBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var transform by remember { mutableStateOf(CropTransform()) }
     var hasUnsavedCropChanges by remember { mutableStateOf(false) }
     var isProcessing by remember { mutableStateOf(false) }
 
-    // Sync active widget list and honor incoming widget click/config intent
-    LaunchedEffect(initialWidgetId) {
-        withContext(Dispatchers.IO) {
-            ImageStorageManager.migrateLegacyDataIfNeeded(context)
+    LaunchedEffect(Unit) {
+        val loadedSource = withContext(Dispatchers.IO) {
+            ImageStorageManager.loadSourceBitmap(context)
         }
-        val ids = ImageStorageManager.getActiveWidgetIds(context)
-        val combinedIds = if (
-            initialWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID &&
-            !ids.contains(initialWidgetId)
-        ) {
-            (ids + initialWidgetId).sorted()
-        } else {
-            ids
-        }
-        activeWidgetIds = combinedIds
-
-        selectedWidgetId = when {
-            initialWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID -> initialWidgetId
-            combinedIds.contains(selectedWidgetId) -> selectedWidgetId
-            combinedIds.isNotEmpty() -> combinedIds.first()
-            else -> AppWidgetManager.INVALID_APPWIDGET_ID
-        }
-    }
-
-    // Load the selected widget's independent source bitmap and crop settings
-    LaunchedEffect(selectedWidgetId) {
-        if (selectedWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) {
-            sourceBitmap = null
-            transform = CropTransform()
-            hasUnsavedCropChanges = false
-        } else {
-            val loadedSource = withContext(Dispatchers.IO) {
-                ImageStorageManager.loadSourceBitmap(context, selectedWidgetId)
-            }
-            val savedTransform = ImageStorageManager.loadCropTransform(context, selectedWidgetId)
-            sourceBitmap = loadedSource
-            transform = savedTransform
-            hasUnsavedCropChanges = false
-        }
+        val savedTransform = ImageStorageManager.loadCropTransform(context)
+        sourceBitmap = loadedSource
+        transform = savedTransform
     }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        val targetId = selectedWidgetId
-        if (uri != null && targetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+        if (uri != null) {
             scope.launch {
                 isProcessing = true
                 val defaultTransform = CropTransform(
@@ -183,26 +107,15 @@ fun PictureEditorScreen(
                     offsetXFraction = 0f,
                     offsetYFraction = 0f
                 )
-                val ok = ImageStorageManager.importAndRenderImage(
-                    context = context,
-                    appWidgetId = targetId,
-                    uri = uri,
-                    initialTransform = defaultTransform
-                )
+                val ok = ImageStorageManager.importAndRenderImage(context, uri, defaultTransform)
                 if (ok) {
-                    if (selectedWidgetId == targetId) {
-                        sourceBitmap = withContext(Dispatchers.IO) {
-                            ImageStorageManager.loadSourceBitmap(context, targetId)
-                        }
-                        transform = defaultTransform
-                        hasUnsavedCropChanges = false
+                    sourceBitmap = withContext(Dispatchers.IO) {
+                        ImageStorageManager.loadSourceBitmap(context)
                     }
-                    LoopWidget.refreshWidget(context, targetId)
-                    Toast.makeText(
-                        context,
-                        "Updated Widget (ID $targetId)",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    transform = defaultTransform
+                    hasUnsavedCropChanges = false
+                    LoopWidget.refreshAll(context)
+                    Toast.makeText(context, "Widget picture updated", Toast.LENGTH_SHORT).show()
                 } else {
                     Toast.makeText(
                         context,
@@ -229,53 +142,6 @@ fun PictureEditorScreen(
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary
         )
-
-        if (activeWidgetIds.isEmpty()) {
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = "No LoopWidget placed on your home screen yet.\n\n1. Go to your Home Screen and pinch inward.\n2. Tap Widgets → LoopWidget.\n3. Add one or more widgets—each widget can display its own picture.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.padding(20.dp)
-                )
-            }
-            return@Column
-        }
-
-        // Instance selector bar so users can also switch between widgets from the app drawer
-        val currentIndex = activeWidgetIds.indexOf(selectedWidgetId).coerceAtLeast(0)
-        Text(
-            text = "Editing Widget #${currentIndex + 1} (ID $selectedWidgetId)",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.secondary
-        )
-
-        if (activeWidgetIds.size > 1) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
-            ) {
-                activeWidgetIds.forEachIndexed { index, id ->
-                    FilterChip(
-                        selected = id == selectedWidgetId,
-                        onClick = {
-                            if (!isProcessing) {
-                                selectedWidgetId = id
-                            }
-                        },
-                        label = { Text("Widget #${index + 1} (ID $id)") }
-                    )
-                }
-            }
-        }
 
         val currentSource = sourceBitmap
         if (currentSource != null) {
@@ -379,25 +245,13 @@ fun PictureEditorScreen(
             // Apply Framing button
             Button(
                 onClick = {
-                    val targetId = selectedWidgetId
-                    val snapshotTransform = transform
                     scope.launch {
                         isProcessing = true
-                        val ok = ImageStorageManager.applyCropTransform(
-                            context = context,
-                            appWidgetId = targetId,
-                            transform = snapshotTransform
-                        )
+                        val ok = ImageStorageManager.applyCropTransform(context, transform)
                         if (ok) {
-                            if (selectedWidgetId == targetId) {
-                                hasUnsavedCropChanges = false
-                            }
-                            LoopWidget.refreshWidget(context, targetId)
-                            Toast.makeText(
-                                context,
-                                "Framing applied to Widget (ID $targetId)",
-                                Toast.LENGTH_SHORT
-                            ).show()
+                            hasUnsavedCropChanges = false
+                            LoopWidget.refreshAll(context)
+                            Toast.makeText(context, "Framing applied to widget", Toast.LENGTH_SHORT).show()
                         } else {
                             Toast.makeText(context, "Failed to update widget", Toast.LENGTH_SHORT).show()
                         }
@@ -430,24 +284,17 @@ fun PictureEditorScreen(
                 Text("Replace Picture")
             }
 
-            // Remove & Restore Default for this widget only
+            // Remove & Restore Default
             TextButton(
                 onClick = {
-                    val targetId = selectedWidgetId
                     scope.launch {
                         isProcessing = true
-                        ImageStorageManager.clearWidgetImage(context, targetId)
-                        if (selectedWidgetId == targetId) {
-                            sourceBitmap = null
-                            transform = CropTransform()
-                            hasUnsavedCropChanges = false
-                        }
-                        LoopWidget.refreshWidget(context, targetId)
-                        Toast.makeText(
-                            context,
-                            "Restored default picture for Widget (ID $targetId)",
-                            Toast.LENGTH_SHORT
-                        ).show()
+                        ImageStorageManager.clearCustomImage(context)
+                        sourceBitmap = null
+                        transform = CropTransform()
+                        hasUnsavedCropChanges = false
+                        LoopWidget.refreshAll(context)
+                        Toast.makeText(context, "Restored default sample picture", Toast.LENGTH_SHORT).show()
                         isProcessing = false
                     }
                 },
@@ -456,8 +303,9 @@ fun PictureEditorScreen(
                 Text("Remove & Restore Default Picture")
             }
         } else {
+            // Default state when no custom picture is selected yet
             Text(
-                text = "Widget #${currentIndex + 1} is currently using the default sample picture",
+                text = "Showing the default sample picture on your home screen",
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center
             )
@@ -495,8 +343,10 @@ fun PictureEditorScreen(
                     .height(52.dp)
             ) {
                 Text(
-                    text = "Select Picture for Widget #${currentIndex + 1}",
+                    text = "Select Picture from Gallery",
                     style = MaterialTheme.typography.titleMedium
                 )
             }
-            
+        }
+    }
+}
