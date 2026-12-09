@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -53,21 +54,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.afrajul.loopwidget.data.CropTransform
 import com.afrajul.loopwidget.data.FrameAspectPreset
 import com.afrajul.loopwidget.data.ImageStorageManager
 import com.afrajul.loopwidget.data.WidgetScaleMode
-import com.afrajul.loopwidget.ui.editor.InteractiveCropPreview
+import com.afrajul.loopwidget.ui.editor.CropStageCanvas
 import com.afrajul.loopwidget.ui.theme.LoopWidgetTheme
 import com.afrajul.loopwidget.widget.LoopWidget
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 class MainActivity : ComponentActivity() {
 
@@ -144,6 +146,7 @@ fun PictureEditorScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
 
     var activeWidgetIds by remember { mutableStateOf<List<Int>>(emptyList()) }
@@ -154,8 +157,8 @@ fun PictureEditorScreen(
     var hasUnsavedCropChanges by remember { mutableStateOf(false) }
     var isLoadingWidgetState by remember { mutableStateOf(false) }
     var isProcessing by remember { mutableStateOf(false) }
+    var isCropGestureActive by remember { mutableStateOf(false) }
 
-    // Resolve active widgets on Dispatchers.IO without blocking the main thread
     LaunchedEffect(initialWidgetId) {
         ImageStorageManager.migrateLegacyDataIfNeeded(context)
         val systemIds = ImageStorageManager.getActiveWidgetIds(context)
@@ -177,13 +180,13 @@ fun PictureEditorScreen(
         }
     }
 
-    // Load widget source image and crop transform on Dispatchers.IO
     LaunchedEffect(selectedWidgetId) {
         val targetId = selectedWidgetId
 
         sourceBitmap = null
         transform = CropTransform()
         hasUnsavedCropChanges = false
+        isCropGestureActive = false
 
         if (targetId == AppWidgetManager.INVALID_APPWIDGET_ID) {
             isLoadingWidgetState = false
@@ -254,7 +257,10 @@ fun PictureEditorScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(
+                state = rememberScrollState(),
+                enabled = !isCropGestureActive
+            )
             .padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -310,6 +316,7 @@ fun PictureEditorScreen(
                                 selectedWidgetId = id
                             }
                         },
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                         label = { Text("Widget #${index + 1} (ID $id)") }
                     )
                 }
@@ -338,12 +345,15 @@ fun PictureEditorScreen(
             )
 
             Box(contentAlignment = Alignment.Center) {
-                InteractiveCropPreview(
+                CropStageCanvas(
                     sourceBitmap = currentSource,
                     transform = transform,
                     onTransformChange = { updated ->
                         transform = updated
                         hasUnsavedCropChanges = true
+                    },
+                    onGestureActiveChange = { active ->
+                        isCropGestureActive = active
                     }
                 )
                 if (isProcessing) {
@@ -366,6 +376,7 @@ fun PictureEditorScreen(
                             )
                             hasUnsavedCropChanges = true
                         },
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                         label = { Text(mode.label) }
                     )
                 }
@@ -386,6 +397,7 @@ fun PictureEditorScreen(
                             )
                             hasUnsavedCropChanges = true
                         },
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                         label = { Text(preset.label) }
                     )
                 }
@@ -409,7 +421,9 @@ fun PictureEditorScreen(
                             offsetYFraction = 0f
                         )
                         hasUnsavedCropChanges = true
-                    }
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    },
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                 ) {
                     Text("Reset Position")
                 }
@@ -418,6 +432,15 @@ fun PictureEditorScreen(
             Slider(
                 value = transform.zoom,
                 onValueChange = { newZoom ->
+                    val detents = floatArrayOf(1f, 1.5f, 2f, 3f, 4f)
+                    val crossedDetent = detents.any { d ->
+                        (transform.zoom < d && newZoom >= d) ||
+                            (transform.zoom > d && newZoom <= d) ||
+                            (abs(newZoom - d) < 0.02f && abs(transform.zoom - d) >= 0.02f)
+                    }
+                    if (crossedDetent) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
                     transform = transform.copy(zoom = newZoom)
                     hasUnsavedCropChanges = true
                 },
@@ -520,7 +543,8 @@ fun PictureEditorScreen(
                         isProcessing = false
                     }
                 },
-                enabled = !isProcessing
+                enabled = !isProcessing,
+                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             ) {
                 Text(
                     text = "Remove & Restore Default Picture",
