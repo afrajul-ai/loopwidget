@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">LoopWidget</string>
+    <string name="widget_description">Display a resizable picture on your home screen</string>
+    <string name="widget_sample_content_description">LoopWidget sample picture</string>
 </resources>
