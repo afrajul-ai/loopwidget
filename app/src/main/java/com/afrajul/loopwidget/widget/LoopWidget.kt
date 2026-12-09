@@ -51,9 +51,6 @@ class LoopWidget : GlanceAppWidget() {
     companion object {
         val KEY_APP_WIDGET_ID = ActionParameters.Key<Int>(AppWidgetManager.EXTRA_APPWIDGET_ID)
 
-        /**
-         * Updates only the specific widget instance matching [appWidgetId].
-         */
         suspend fun refreshWidget(context: Context, appWidgetId: Int) {
             if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return
             val manager = GlanceAppWidgetManager(context)
@@ -80,8 +77,8 @@ private fun LoopWidgetContent(
         Box(
             modifier = GlanceModifier
                 .fillMaxSize()
-                .cornerRadius(20.dp)
-                .background(Color(0xFF142834))
+                .cornerRadius(22.dp)
+                .background(Color(0xFF15171C))
                 .clickable(clickAction),
             contentAlignment = Alignment.Center
         ) {
@@ -91,26 +88,24 @@ private fun LoopWidgetContent(
                 contentScale = ContentScale.Crop,
                 modifier = GlanceModifier
                     .fillMaxSize()
-                    .cornerRadius(20.dp)
+                    .cornerRadius(22.dp)
             )
         }
     } else {
         Box(
             modifier = GlanceModifier
                 .fillMaxSize()
-                .cornerRadius(20.dp)
-                .background(Color(0xFF142834))
+                .cornerRadius(22.dp)
+                .background(Color(0xFF15171C))
                 .clickable(clickAction)
-                .padding(6.dp),
+                .padding(8.dp),
             contentAlignment = Alignment.Center
         ) {
             Image(
                 provider = ImageProvider(R.drawable.sample_widget_image),
                 contentDescription = "LoopWidget sample picture",
                 contentScale = ContentScale.Fit,
-                modifier = GlanceModifier
-                    .fillMaxSize()
-                    .cornerRadius(14.dp)
+                modifier = Modifier.fillMaxSize().cornerRadius(14.dp)
             )
         }
     }
