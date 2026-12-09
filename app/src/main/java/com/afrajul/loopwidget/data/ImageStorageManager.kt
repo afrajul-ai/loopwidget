@@ -21,6 +21,12 @@ import java.io.FileOutputStream
 import kotlin.math.max
 import kotlin.math.min
 
+data class StorageStats(
+    val activeWidgetCount: Int,
+    val totalBytes: Long,
+    val orphanDirectoryCount: Int
+)
+
 object ImageStorageManager {
 
     private const val WIDGETS_ROOT_DIR = "widgets"
@@ -55,9 +61,6 @@ object ImageStorageManager {
     private fun prefKey(appWidgetId: Int, field: String): String =
         "widget_${appWidgetId}_$field"
 
-    /**
-     * Queries active LoopWidget IDs off the main thread.
-     */
     suspend fun getActiveWidgetIds(context: Context): List<Int> = withContext(Dispatchers.IO) {
         getActiveWidgetIdsInternal(context)
     }
@@ -75,10 +78,83 @@ object ImageStorageManager {
         }
     }
 
-    /**
-     * Thread-safe, IO-bound one-time migration from Stage 4 single-widget files
-     * to the first active widget ID without overwriting existing Stage 5 data.
-     */
+    suspend fun getStorageStats(context: Context): StorageStats = withContext(Dispatchers.IO) {
+        try {
+            val activeIds = getActiveWidgetIdsInternal(context).toSet()
+            val root = File(context.filesDir, WIDGETS_ROOT_DIR)
+            if (!root.exists()) {
+                return@withContext StorageStats(
+                    activeWidgetCount = activeIds.size,
+                    totalBytes = 0L,
+                    orphanDirectoryCount = 0
+                )
+            }
+
+            var totalBytes = 0L
+            var orphanCount = 0
+
+            root.listFiles()?.forEach { child ->
+                totalBytes += calculateDirectorySize(child)
+                if (child.isDirectory && child.name.startsWith("widget_")) {
+                    val id = child.name.removePrefix("widget_").toIntOrNull()
+                    if (id == null || !activeIds.contains(id)) {
+                        orphanCount++
+                    }
+                }
+            }
+
+            StorageStats(
+                activeWidgetCount = activeIds.size,
+                totalBytes = totalBytes,
+                orphanDirectoryCount = orphanCount
+            )
+        } catch (e: Exception) {
+            e.printStackTrace()
+            StorageStats(activeWidgetCount = 0, totalBytes = 0L, orphanDirectoryCount = 0)
+        }
+    }
+
+    suspend fun cleanupOrphanedWidgetDirs(context: Context): Int = withContext(Dispatchers.IO) {
+        try {
+            val activeIds = getActiveWidgetIdsInternal(context).toSet()
+            val root = File(context.filesDir, WIDGETS_ROOT_DIR)
+            if (!root.exists()) return@withContext 0
+
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val editor = prefs.edit()
+            var removedCount = 0
+
+            root.listFiles()?.forEach { child ->
+                if (child.isDirectory && child.name.startsWith("widget_")) {
+                    val id = child.name.removePrefix("widget_").toIntOrNull()
+                    if (id == null || !activeIds.contains(id)) {
+                        if (child.deleteRecursively()) {
+                            removedCount++
+                        }
+                        if (id != null) {
+                            editor.remove(prefKey(id, "scale_mode"))
+                                .remove(prefKey(id, "aspect_preset"))
+                                .remove(prefKey(id, "zoom"))
+                                .remove(prefKey(id, "offset_x"))
+                                .remove(prefKey(id, "offset_y"))
+                        }
+                    }
+                }
+            }
+            editor.apply()
+            removedCount
+        } catch (e: Exception) {
+            e.printStackTrace()
+            0
+        }
+    }
+
+    private fun calculateDirectorySize(file: File): Long {
+        if (!file.exists()) return 0L
+        if (file.isFile) return file.length()
+        return file.listFiles()?.sumOf { calculateDirectorySize(it) } ?: 0L
+    }
+
     suspend fun migrateLegacyDataIfNeeded(context: Context) = withContext(Dispatchers.IO) {
         migrationMutex.withLock {
             migrateLegacyDataInternal(context)
@@ -276,7 +352,7 @@ object ImageStorageManager {
 
             val output = Bitmap.createBitmap(outWidth, outHeight, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(output)
-            canvas.drawColor(Color.parseColor("#142834"))
+            canvas.drawColor(Color.parseColor("#15171C"))
 
             val srcW = source.width.toFloat()
             val srcH = source.height.toFloat()
@@ -409,7 +485,7 @@ object ImageStorageManager {
                     .apply()
             } catch (e: Exception) {
                 e.printStackTrace()
-            }
+                }
         }
 
     private fun readExifRotation(context: Context, uri: Uri): Int {
@@ -451,3 +527,4 @@ object ImageStorageManager {
         return Bitmap.createScaledBitmap(bitmap, newWidth, newHeight, true)
     }
 }
+     
