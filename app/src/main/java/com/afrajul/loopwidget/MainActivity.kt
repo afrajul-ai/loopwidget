@@ -56,7 +56,7 @@ fun WelcomeScreen(modifier: Modifier = Modifier) {
         Spacer(modifier = Modifier.height(12.dp))
 
         Text(
-            text = "Stage 1 Build Verified",
+            text = "Stage 2: Resizable Home-Screen Widget",
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onBackground
         )
@@ -69,10 +69,10 @@ fun WelcomeScreen(modifier: Modifier = Modifier) {
             )
         ) {
             Text(
-                text = "Your Android project and GitHub Actions APK pipeline are working.\n\nReady for Stage 2: Home Screen Widget setup.",
+                text = "To add the widget:\n\n1. Go to your phone's Home Screen.\n2. Pinch in or press & hold an empty spot.\n3. Tap Widgets and select LoopWidget.\n4. Drag to resize horizontally or vertically.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
-                textAlign = TextAlign.Center,
+                textAlign = TextAlign.Start,
                 modifier = Modifier.padding(20.dp)
             )
         }
