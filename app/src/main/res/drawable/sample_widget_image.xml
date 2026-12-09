@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="360dp"
+    android:height="240dp"
+    android:viewportWidth="360"
+    android:viewportHeight="240">
+
+    <!-- Sky background -->
+    <path
+        android:fillColor="#1E3A5F"
+        android:pathData="M0,0h360v240h-360z" />
+
+    <!-- Horizon glow -->
+    <path
+        android:fillColor="#3D6B99"
+        android:pathData="M0,90h360v150h-360z" />
+
+    <!-- Sun -->
+    <path
+        android:fillColor="#F4A261"
+        android:pathData="M245,82m-32,0a32,32 0,1 1,64 0a32,32 0,1 1,-64 0" />
+
+    <!-- Back mountain range -->
+    <path
+        android:fillColor="#264653"
+        android:pathData="M0,175 L85,105 L165,160 L235,98 L360,185 L360,240 L0,240 Z" />
+
+    <!-- Front mountain range -->
+    <path
+        android:fillColor="#142834"
+        android:pathData="M0,205 L115,132 L215,195 L295,148 L360,192 L360,240 L0,240 Z" />
+
+</vector>
