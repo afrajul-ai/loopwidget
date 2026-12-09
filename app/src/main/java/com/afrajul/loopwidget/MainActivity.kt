@@ -14,6 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,13 +25,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,14 +44,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.afrajul.loopwidget.data.CropTransform
+import com.afrajul.loopwidget.data.FrameAspectPreset
 import com.afrajul.loopwidget.data.ImageStorageManager
+import com.afrajul.loopwidget.data.WidgetScaleMode
+import com.afrajul.loopwidget.ui.editor.InteractiveCropPreview
 import com.afrajul.loopwidget.ui.theme.LoopWidgetTheme
 import com.afrajul.loopwidget.widget.LoopWidget
 import kotlinx.coroutines.Dispatchers
@@ -63,7 +68,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             LoopWidgetTheme {
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    PictureManagerScreen(modifier = Modifier.padding(innerPadding))
+                    PictureEditorScreen(modifier = Modifier.padding(innerPadding))
                 }
             }
         }
@@ -71,32 +76,44 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun PictureManagerScreen(modifier: Modifier = Modifier) {
+fun PictureEditorScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var currentBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var sourceBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var transform by remember { mutableStateOf(CropTransform()) }
+    var hasUnsavedCropChanges by remember { mutableStateOf(false) }
     var isProcessing by remember { mutableStateOf(false) }
 
-    // Load saved custom image on startup
     LaunchedEffect(Unit) {
-        currentBitmap = withContext(Dispatchers.IO) {
-            ImageStorageManager.loadWidgetBitmap(context)
+        val loadedSource = withContext(Dispatchers.IO) {
+            ImageStorageManager.loadSourceBitmap(context)
         }
+        val savedTransform = ImageStorageManager.loadCropTransform(context)
+        sourceBitmap = loadedSource
+        transform = savedTransform
     }
 
-    // System Android Photo Picker (images only)
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
             scope.launch {
                 isProcessing = true
-                val saved = ImageStorageManager.saveImageFromUri(context, uri)
-                if (saved) {
-                    currentBitmap = withContext(Dispatchers.IO) {
-                        ImageStorageManager.loadWidgetBitmap(context)
+                val defaultTransform = CropTransform(
+                    scaleMode = WidgetScaleMode.FILL,
+                    aspectPreset = transform.aspectPreset,
+                    zoom = 1f,
+                    offsetXFraction = 0f,
+                    offsetYFraction = 0f
+                )
+                val ok = ImageStorageManager.importAndRenderImage(context, uri, defaultTransform)
+                if (ok) {
+                    sourceBitmap = withContext(Dispatchers.IO) {
+                        ImageStorageManager.loadSourceBitmap(context)
                     }
+                    transform = defaultTransform
+                    hasUnsavedCropChanges = false
                     LoopWidget.refreshAll(context)
                     Toast.makeText(context, "Widget picture updated", Toast.LENGTH_SHORT).show()
                 } else {
@@ -115,9 +132,9 @@ fun PictureManagerScreen(modifier: Modifier = Modifier) {
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(24.dp),
+            .padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text(
             text = "LoopWidget",
@@ -126,38 +143,182 @@ fun PictureManagerScreen(modifier: Modifier = Modifier) {
             color = MaterialTheme.colorScheme.primary
         )
 
-        Text(
-            text = if (currentBitmap != null) {
-                "Showing your custom picture on the home screen"
-            } else {
-                "Showing the default sample picture"
-            },
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onBackground,
-            textAlign = TextAlign.Center
-        )
+        val currentSource = sourceBitmap
+        if (currentSource != null) {
+            Text(
+                text = "Pinch or drag the photo below to adjust framing",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onBackground,
+                textAlign = TextAlign.Center
+            )
 
-        // Live Preview matching the widget's rounded frame
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1.35f)
-                .clip(RoundedCornerShape(20.dp))
-                .background(Color(0xFF142834))
-                .padding(8.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            val bitmap = currentBitmap
-            if (bitmap != null) {
-                Image(
-                    bitmap = bitmap.asImageBitmap(),
-                    contentDescription = "Selected widget picture preview",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(RoundedCornerShape(14.dp))
+            Box(contentAlignment = Alignment.Center) {
+                InteractiveCropPreview(
+                    sourceBitmap = currentSource,
+                    transform = transform,
+                    onTransformChange = { updated ->
+                        transform = updated
+                        hasUnsavedCropChanges = true
+                    }
                 )
-            } else {
+                if (isProcessing) {
+                    CircularProgressIndicator(color = Color.White)
+                }
+            }
+
+            // Fill vs Fit toggle
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+            ) {
+                WidgetScaleMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = transform.scaleMode == mode,
+                        onClick = {
+                            transform = transform.copy(
+                                scaleMode = mode,
+                                offsetXFraction = 0f,
+                                offsetYFraction = 0f
+                            )
+                            hasUnsavedCropChanges = true
+                        },
+                        label = { Text(mode.label) }
+                    )
+                }
+            }
+
+            // Frame shape presets
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+            ) {
+                FrameAspectPreset.entries.forEach { preset ->
+                    FilterChip(
+                        selected = transform.aspectPreset == preset,
+                        onClick = {
+                            transform = transform.copy(
+                                aspectPreset = preset,
+                                offsetXFraction = 0f,
+                                offsetYFraction = 0f
+                            )
+                            hasUnsavedCropChanges = true
+                        },
+                        label = { Text(preset.label) }
+                    )
+                }
+            }
+
+            // Zoom slider + Reset framing
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Zoom: ${"%.1f".format(transform.zoom)}x",
+                    style = MaterialTheme.typography.labelLarge
+                )
+                TextButton(
+                    onClick = {
+                        transform = transform.copy(
+                            zoom = 1f,
+                            offsetXFraction = 0f,
+                            offsetYFraction = 0f
+                        )
+                        hasUnsavedCropChanges = true
+                    }
+                ) {
+                    Text("Reset Position")
+                }
+            }
+
+            Slider(
+                value = transform.zoom,
+                onValueChange = { newZoom ->
+                    transform = transform.copy(zoom = newZoom)
+                    hasUnsavedCropChanges = true
+                },
+                valueRange = 1f..4f,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            // Apply Framing button
+            Button(
+                onClick = {
+                    scope.launch {
+                        isProcessing = true
+                        val ok = ImageStorageManager.applyCropTransform(context, transform)
+                        if (ok) {
+                            hasUnsavedCropChanges = false
+                            LoopWidget.refreshAll(context)
+                            Toast.makeText(context, "Framing applied to widget", Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(context, "Failed to update widget", Toast.LENGTH_SHORT).show()
+                        }
+                        isProcessing = false
+                    }
+                },
+                enabled = !isProcessing && hasUnsavedCropChanges,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+            ) {
+                Text(
+                    text = if (hasUnsavedCropChanges) "Apply Framing to Widget" else "Widget Up to Date",
+                    style = MaterialTheme.typography.titleMedium
+                )
+            }
+
+            // Replace Picture button
+            OutlinedButton(
+                onClick = {
+                    photoPickerLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                },
+                enabled = !isProcessing,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+            ) {
+                Text("Replace Picture")
+            }
+
+            // Remove & Restore Default
+            TextButton(
+                onClick = {
+                    scope.launch {
+                        isProcessing = true
+                        ImageStorageManager.clearCustomImage(context)
+                        sourceBitmap = null
+                        transform = CropTransform()
+                        hasUnsavedCropChanges = false
+                        LoopWidget.refreshAll(context)
+                        Toast.makeText(context, "Restored default sample picture", Toast.LENGTH_SHORT).show()
+                        isProcessing = false
+                    }
+                },
+                enabled = !isProcessing
+            ) {
+                Text("Remove & Restore Default Picture")
+            }
+        } else {
+            // Default state when no custom picture is selected yet
+            Text(
+                text = "Showing the default sample picture on your home screen",
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center
+            )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1.35f)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color(0xFF142834))
+                    .padding(8.dp),
+                contentAlignment = Alignment.Center
+            ) {
                 Image(
                     painter = painterResource(id = R.drawable.sample_widget_image),
                     contentDescription = "Default sample widget picture",
@@ -168,65 +329,24 @@ fun PictureManagerScreen(modifier: Modifier = Modifier) {
                 )
             }
 
-            if (isProcessing) {
-                CircularProgressIndicator(color = Color.White)
-            }
-        }
+            Spacer(modifier = Modifier.height(4.dp))
 
-        // Primary Action: Select or Replace Picture
-        Button(
-            onClick = {
-                photoPickerLauncher.launch(
-                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                )
-            },
-            enabled = !isProcessing,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp)
-        ) {
-            Text(
-                text = if (currentBitmap != null) "Replace Picture" else "Select Picture from Gallery",
-                style = MaterialTheme.typography.titleMedium
-            )
-        }
-
-        // Secondary Action: Reset to Default Sample Picture (shown only when a custom picture is active)
-        if (currentBitmap != null) {
-            OutlinedButton(
+            Button(
                 onClick = {
-                    scope.launch {
-                        isProcessing = true
-                        ImageStorageManager.clearCustomImage(context)
-                        currentBitmap = null
-                        LoopWidget.refreshAll(context)
-                        Toast.makeText(context, "Restored default sample picture", Toast.LENGTH_SHORT).show()
-                        isProcessing = false
-                    }
+                    photoPickerLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
                 },
                 enabled = !isProcessing,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
+                    .height(52.dp)
             ) {
-                Text(text = "Remove & Restore Default Picture")
+                Text(
+                    text = "Select Picture from Gallery",
+                    style = MaterialTheme.typography.titleMedium
+                )
             }
-        }
-
-        Spacer(modifier = Modifier.height(4.dp))
-
-        Card(
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.primaryContainer
-            ),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                text = "Tip: Tap your LoopWidget on the home screen anytime to jump straight here and swap your photo. All placed LoopWidgets stay in sync automatically.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.padding(16.dp)
-            )
         }
     }
 }
