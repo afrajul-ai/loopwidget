@@ -1,6 +1,7 @@
 package com.afrajul.loopwidget.widget
 
 import android.content.Context
+import android.graphics.Bitmap
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -14,6 +15,7 @@ import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
+import androidx.glance.appwidget.updateAll
 import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
@@ -22,20 +24,41 @@ import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.padding
 import com.afrajul.loopwidget.MainActivity
 import com.afrajul.loopwidget.R
+import com.afrajul.loopwidget.data.ImageStorageManager
 
 class LoopWidget : GlanceAppWidget() {
 
     override val sizeMode: SizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val customBitmap = ImageStorageManager.loadWidgetBitmap(context)
+
         provideContent {
-            LoopWidgetContent()
+            LoopWidgetContent(customBitmap = customBitmap)
+        }
+    }
+
+    companion object {
+        suspend fun refreshAll(context: Context) {
+            LoopWidget().updateAll(context)
         }
     }
 }
 
 @Composable
-private fun LoopWidgetContent() {
+private fun LoopWidgetContent(customBitmap: Bitmap?) {
+    val imageProvider = if (customBitmap != null) {
+        ImageProvider(customBitmap)
+    } else {
+        ImageProvider(R.drawable.sample_widget_image)
+    }
+
+    val description = if (customBitmap != null) {
+        "LoopWidget custom picture"
+    } else {
+        "LoopWidget sample picture"
+    }
+
     Box(
         modifier = GlanceModifier
             .fillMaxSize()
@@ -46,8 +69,8 @@ private fun LoopWidgetContent() {
         contentAlignment = Alignment.Center
     ) {
         Image(
-            provider = ImageProvider(R.drawable.sample_widget_image),
-            contentDescription = "LoopWidget sample picture",
+            provider = imageProvider,
+            contentDescription = description,
             contentScale = ContentScale.Fit,
             modifier = GlanceModifier
                 .fillMaxSize()
