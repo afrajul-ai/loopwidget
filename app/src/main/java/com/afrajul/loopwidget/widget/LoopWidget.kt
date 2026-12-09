@@ -105,7 +105,9 @@ private fun LoopWidgetContent(
                 provider = ImageProvider(R.drawable.sample_widget_image),
                 contentDescription = "LoopWidget sample picture",
                 contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize().cornerRadius(14.dp)
+                modifier = GlanceModifier
+                    .fillMaxSize()
+                    .cornerRadius(14.dp)
             )
         }
     }
