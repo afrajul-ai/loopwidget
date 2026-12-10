@@ -466,7 +466,7 @@ private fun SettingsAndHelpSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizont = 24.dp, vertical = 12.dp),
+                .padding(horizontal = 24.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
