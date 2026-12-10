@@ -152,10 +152,5 @@ class MainActivity : ComponentActivity() {
         launchedWidgetIdState.intValue = incomingId
         isConfigureFlowState.value =
             isConfigureAction && incomingId != AppWidgetManager.INVALID_APPWIDGET_ID
-
-        if (isConfigureAction && incomingId != AppWidgetManager.INVALID_APPWIDGET_ID) {
-            val resultIntent = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, incomingId)
-            setResult(Activity.RESULT_OK, resultIntent)
-        }
     }
 }
